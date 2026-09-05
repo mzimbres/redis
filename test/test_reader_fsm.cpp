@@ -298,7 +298,7 @@ void test_parse_error()
 
    // Deliver the data
    act = fsm.resume(fix.st, payload.size(), {}, cancellation_type_t::none);
-   BOOST_TEST_EQ(act, error_code{error::not_a_number});
+   BOOST_TEST_EQ(act, error_code{error::invalid_data_type});
 
    // Check logging
    fix.check_log({

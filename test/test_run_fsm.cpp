@@ -701,7 +701,7 @@ void test_setup_request_other_error()
    read(fix.st.mpx, "*malformed\r\n");
    error_code ec;
    auto res = fix.st.mpx.consume(ec);
-   BOOST_TEST_EQ(ec, error::not_a_number);
+   BOOST_TEST_EQ(ec, error::invalid_data_type);
    BOOST_TEST(res.first == detail::consume_result::got_response);
 
    // This will cause the writer to exit

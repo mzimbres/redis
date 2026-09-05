@@ -304,11 +304,6 @@ generic_response const attr_e1b
 #define S01c  "#t\r\n"
 #define S01d  "#\r\n"
 
-#define S02a  "$?\r\n;0\r\n"
-#define S02b  "$?\r\n;4\r\nHell\r\n;5\r\no wor\r\n;1\r\nd\r\n;0\r\n"
-#define S02c  "$?\r\n;b\r\nHell\r\n;5\r\no wor\r\n;1\r\nd\r\n;0\r\n"
-#define S02d  "$?\r\n;d\r\nHell\r\n;5\r\no wor\r\n;1\r\nd\r\n;0\r\n"
-
 #define S03a  "%11\r\n"
 #define S03b  "%4\r\n$4\r\nkey1\r\n$6\r\nvalue1\r\n$4\r\nkey2\r\n$6\r\nvalue2\r\n$4\r\nkey3\r\n$6\r\nvalue3\r\n$4\r\nkey3\r\n$6\r\nvalue3\r\n"
 #define S03c  "%0\r\n"
@@ -378,8 +373,8 @@ generic_response const attr_e1b
    test(make_expected(S01c, result<bool>{{true}})); \
    test(make_expected(S01c, node_type{{resp3::type::boolean, 1, 0UL, {"t"}}}));\
    test(make_expected(S01c, op_bool_ok)); \
-   test(make_expected(S01c, result<std::map<int, int>>{}, boost::redis::error::expects_resp3_map)); \
-   test(make_expected(S01c, result<std::set<int>>{}, boost::redis::error::expects_resp3_set)); \
+   test(make_expected(S01c, result<std::map<int, int>>{}, boost::redis::error::expects_resp3_map));\
+   test(make_expected(S01c, result<std::set<int>>{}, boost::redis::error::expects_resp3_set));\
    test(make_expected(S01c, result<std::unordered_map<int, int>>{}, boost::redis::error::expects_resp3_map)); \
    test(make_expected(S01c, result<std::unordered_set<int>>{}, boost::redis::error::expects_resp3_set)); \
    test(make_expected(S03a, result<int>{}, boost::redis::error::expects_resp3_simple_type));\
