@@ -8,7 +8,7 @@
 
 #include <boost/redis/detail/connection_state.hpp>
 #include <boost/redis/impl/setup_request_utils.hpp>
-#include <boost/redis/resp3/parser.hpp>
+#include <boost/redis/resp3/parse.hpp>
 
 #include <boost/core/lightweight_test.hpp>
 #include <boost/system/detail/error_code.hpp>

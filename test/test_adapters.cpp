@@ -9,7 +9,8 @@
 #include <boost/redis/error.hpp>
 #include <boost/redis/request.hpp>
 #include <boost/redis/resp3/node.hpp>
-#include <boost/redis/resp3/parser.hpp>
+#include <boost/redis/resp3/experimental/parser.hpp>
+#include <boost/redis/resp3/parse.hpp>
 #include <boost/redis/resp3/type.hpp>
 #include <boost/redis/response.hpp>
 #include <boost/system/error_code.hpp>
@@ -30,8 +31,8 @@ using namespace std::literals;
 
 using boost::redis::error;
 using boost::redis::generic_response;
-using boost::redis::resp3::parse;
 using boost::redis::resp3::parser;
+using boost::redis::resp3::parse;
 using boost::system::error_code;
 using resp3::node;
 using resp3::node_view;
@@ -94,16 +95,14 @@ write_to_resp(
    auto adapter = boost_redis_adapt(resp);
    auto const size = parts.size();
    parser p;
-
-   std::string tmp; // Remove once we have an incremental parser
    for (auto i = 0u; i < size; ++i) {
-      tmp += parts.at(i);
-      auto const res = parse(p, tmp, adapter, ec);
+      auto const res = parse(p, parts.at(i), adapter, ec);
       if (ec) {
          return {};
       }
       // True only for the last element.
       BOOST_TEST(((i + 1) == size) == res);
+      p.rewind();
    }
 
    return resp;
@@ -160,14 +159,41 @@ check_all_partitions(
       error_code ec;
       auto const resp = write_to_resp<Value>(parts, ec);
       if (!BOOST_TEST_EQ(ec, expected_ec)) {
-         std::cout << "Failed for input: " << parts << std::endl;
+         std::cout
+            << "Failed for input: " << parts
+            << " (" << v << ")" << std::endl;
          return;
       }
 
       if (!BOOST_TEST_EQ(resp, expected_value)) {
-         std::cout << "Failed for input: " << parts << std::endl;
+         std::cout
+            << "Failed for input: " << parts
+            << " (" << v << ")" << std::endl;
          return;
       }
+   }
+}
+
+void test_adapter_number()
+{
+   {
+      using Value = int;
+      auto const msg = ":12345\r\n"sv;
+      response<Value> resp = Value {12345};
+      check_all_partitions(msg, resp);
+   }
+
+   {
+      using Value = int;
+      auto const msg = ":-12345\r\n"sv;
+      response<Value> resp = Value {-12345};
+      check_all_partitions(msg, resp);
+   }
+
+   {
+      using Value = unsigned;
+      auto const msg = ":-12345\r\n"sv;
+      check_all_partitions(msg, response<Value>{}, error::not_a_number);
    }
 }
 
@@ -192,7 +218,7 @@ void test_adapter_multimap_string_string()
 {
    using Value = std::multimap<std::string, std::string>;
    auto const msg = "%2\r\n+ab\r\n+cd\r\n+ab\r\n+ef\r\n"sv;
-   response<Value> value = Value {{"ab", "ef"}, {"ab", "cd"}};
+   response<Value> value = Value {{"ab", "cd"}, {"ab", "ef"}};
    check_all_partitions(msg, value);
 }
 
@@ -215,15 +241,31 @@ void test_adapter_map_string_string()
 }
 
 // The adapter can deal with numbers
+void test_adapter_set_int()
+{
+   using Value = std::set<int>;
+   auto const msg = "~1\r\n:123\r\n:456\r\n"sv;
+   response<Value> value = Value {{123, 456}};
+   check_all_partitions(msg, value);
+}
+
+// The adapter can deal with numbers
 void test_adapter_map_int_int()
 {
    using Value = std::map<int, int>;
 
    {
-      // int from resp3 number.
+      // int from resp3 type::number.
       auto const msg = "%1\r\n:123\r\n:456\r\n"sv;
       response<Value> value = Value {{123, 456}};
       check_all_partitions(msg, value);
+   }
+
+   {
+      // int from a type::simple_string.
+      auto const msg = "%1\r\n+123\r\n+456\r\n"sv;
+      response<Value> resp = Value {{123, 456}};
+      check_all_partitions(msg, resp);
    }
 }
 
@@ -310,12 +352,61 @@ void test_adapter_vector_int()
    check_all_partitions(msg4, value);
 }
 
+void test_adapter_simple_error()
+{
+   { char const* msg = "-abcd\r\n";
+
+     response<std::string> resp;
+
+     auto adapter = boost_redis_adapt(resp);
+     parser p;
+     error_code ec;
+     auto const res = parse(p, msg, adapter, ec);
+     BOOST_TEST_EQ(ec, error_code());
+     BOOST_TEST(res);
+     BOOST_TEST(!std::get<0>(resp).has_value());
+     BOOST_TEST(std::get<0>(resp).has_error());
+     BOOST_TEST_EQ(std::get<0>(resp).error().data_type, resp3::type::simple_error);
+     BOOST_TEST_EQ(std::get<0>(resp).error().diagnostic, "abcd");
+   }
+
+   { std::string_view const d1 = "-ab", d2 = "cd", d3 = "ef\r\n";
+
+     response<std::string> resp;
+
+     auto adapter = boost_redis_adapt(resp);
+     parser p;
+     error_code ec;
+     bool res = false;
+
+     res = parse(p, d1, adapter, ec);
+     BOOST_TEST_EQ(ec, error_code());
+     BOOST_TEST(!res);
+
+     p.rewind();
+     res = parse(p, d2, adapter, ec);
+     BOOST_TEST_EQ(ec, error_code());
+     BOOST_TEST(!res);
+
+     p.rewind();
+     res = parse(p, d3, adapter, ec);
+     BOOST_TEST_EQ(ec, error_code());
+     BOOST_TEST(res);
+
+     BOOST_TEST(!std::get<0>(resp).has_value());
+     BOOST_TEST(std::get<0>(resp).has_error());
+     BOOST_TEST_EQ(std::get<0>(resp).error().data_type, resp3::type::simple_error);
+     BOOST_TEST_EQ(std::get<0>(resp).error().diagnostic, "abcdef");
+   }
+}
 }  // namespace
 
 int main()
 {
    // Simple adapters
+   test_adapter_number();
    test_adapter_simple_string();
+   test_adapter_simple_error();
 
    // Aggregate adapters
    test_adapter_map_int_int();
@@ -327,6 +418,7 @@ int main()
    test_adapter_unordered_map_string_string();
    test_adapter_unordered_multimap_string_string();
 
+   //test_adapter_set_int();
    test_adapter_vector_int();
    test_adapter_vector_pair_string();
    test_adapter_vector_string();

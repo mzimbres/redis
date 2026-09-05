@@ -7,6 +7,7 @@
 #include <boost/redis/detail/multiplexer.hpp>
 #include <boost/redis/ignore.hpp>
 #include <boost/redis/request.hpp>
+#include <boost/redis/resp3/parser.hpp>
 
 #include <boost/asio/error.hpp>
 #include <boost/assert.hpp>

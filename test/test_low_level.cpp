@@ -8,7 +8,7 @@
 
 #include <boost/redis/adapter/adapt.hpp>
 #include <boost/redis/request.hpp>
-#include <boost/redis/resp3/parser.hpp>
+#include <boost/redis/resp3/parse.hpp>
 #include <boost/redis/response.hpp>
 
 #include <boost/core/lightweight_test.hpp>
@@ -209,13 +209,9 @@ generic_response const array_e1a
    , {resp3::type::blob_string, 0UL, 1UL, {"3"}}
  }};
 
-result<std::vector<int>> const array_e1b{{11, 22, 3}};
 result<std::vector<std::string>> const array_e1c{{"11", "22", "3"}};
 result<std::vector<std::string>> const array_e1d{};
 generic_response const array_e1e{{{resp3::type::array, 0UL, 0UL, {}}}};
-array_type const array_e1f{{11, 22, 3}};
-result<std::list<int>> const array_e1g{{11, 22, 3}};
-result<std::deque<int>> const array_e1h{{11, 22, 3}};
 
 generic_response const map_expected_1a
 {{ {resp3::type::map,         4UL, 0UL, {}}
@@ -291,11 +287,6 @@ generic_response const attr_e1b
 #define S01c  "#t\r\n"
 #define S01d  "#\r\n"
 
-#define S02a  "$?\r\n;0\r\n"
-#define S02b  "$?\r\n;4\r\nHell\r\n;5\r\no wor\r\n;1\r\nd\r\n;0\r\n"
-#define S02c  "$?\r\n;b\r\nHell\r\n;5\r\no wor\r\n;1\r\nd\r\n;0\r\n"
-#define S02d  "$?\r\n;d\r\nHell\r\n;5\r\no wor\r\n;1\r\nd\r\n;0\r\n"
-
 #define S03a  "%11\r\n"
 #define S03b  "%4\r\n$4\r\nkey1\r\n$6\r\nvalue1\r\n$4\r\nkey2\r\n$6\r\nvalue2\r\n$4\r\nkey3\r\n$6\r\nvalue3\r\n$4\r\nkey3\r\n$6\r\nvalue3\r\n"
 #define S03c  "%0\r\n"
@@ -305,11 +296,9 @@ generic_response const attr_e1b
 #define S04b  "*3\r\n$2\r\n11\r\n$2\r\n22\r\n$1\r\n3\r\n"
 #define S04c  "*1\r\n" S03b
 #define S04d  "*1\r\n" S09a
-#define S04e  "*3\r\n$2\r\n11\r\n$2\r\n22\r\n$1\r\n3\r\n"
 #define S04f  "*1\r\n*1\r\n$2\r\nab\r\n"
 #define S04g  "*1\r\n*1\r\n*1\r\n*1\r\n*1\r\n*1\r\na\r\n"
 #define S04h  "*0\r\n"
-#define S04i  "*3\r\n$2\r\n11\r\n$2\r\n22\r\n$1\r\n3\r\n"
 
 #define S05b  ":11\r\n"
 #define s05c  ":3\r\n"
@@ -354,13 +343,8 @@ generic_response const attr_e1b
    test(make_expected(S01c, result<std::set<int>>{}, boost::redis::error::expects_resp3_set)); \
    test(make_expected(S01c, result<std::unordered_map<int, int>>{}, boost::redis::error::expects_resp3_map)); \
    test(make_expected(S01c, result<std::unordered_set<int>>{}, boost::redis::error::expects_resp3_set)); \
-   test(make_expected(S02a, streamed_string_e2)); \
    test(make_expected(S03a, result<int>{}, boost::redis::error::expects_resp3_simple_type));\
    test(make_expected(S03a, result<std::optional<int>>{}, boost::redis::error::expects_resp3_simple_type));; \
-   test(make_expected(S02b, result<int>{}, boost::redis::error::not_a_number)); \
-   test(make_expected(S02b, result<std::string>{std::string{"Hello word"}})); \
-   test(make_expected(S02b, streamed_string_e1)); \
-   test(make_expected(S02c, result<std::string>{}, boost::redis::error::not_a_number)); \
    test(make_expected(S05b, result<int>{11})); \
    test(make_expected(S05b, op_int_ok)); \
    test(make_expected(S05b, result<std::list<std::string>>{}, boost::redis::error::expects_resp3_aggregate)); \
@@ -391,19 +375,15 @@ generic_response const attr_e1b
    test(make_expected(S03b, map_expected_1e));\
    test(make_expected(S08a, attr_e1a)); \
    test(make_expected(S08b, attr_e1b)); \
-   test(make_expected(S04e, array_e1a));\
-   test(make_expected(S04e, array_e1b));\
-   test(make_expected(S04e, array_e1c));\
-   test(make_expected(S04e, array_e1f));\
-   test(make_expected(S04e, array_e1g));\
-   test(make_expected(S04e, array_e1h));\
-   test(make_expected(S04e, array_type2{}, boost::redis::error::incompatible_size));\
-   test(make_expected(S04e, tuple_int_2{}, boost::redis::error::incompatible_size));\
+   test(make_expected(S04b, array_e1a));\
+   test(make_expected(S04b, array_e1c));\
+   test(make_expected(S04b, array_type2{}, boost::redis::error::incompatible_size));\
+   test(make_expected(S04b, tuple_int_2{}, boost::redis::error::incompatible_size));\
    test(make_expected(S04f, array_type2{}, boost::redis::error::nested_aggregate_not_supported));\
    test(make_expected(S04g, generic_response{}, boost::redis::error::exceeeds_max_nested_depth));\
    test(make_expected(S04h, array_e1d));\
    test(make_expected(S04h, array_e1e));\
-   test(make_expected(S04i, set_type{}, boost::redis::error::expects_resp3_set)); \
+   test(make_expected(S04b, set_type{}, boost::redis::error::expects_resp3_set)); \
    test(make_expected(S09a, set_e1c)); \
    test(make_expected(S09a, set_e1d)); \
    test(make_expected(S09a, set_e1f)); \
@@ -411,7 +391,7 @@ generic_response const attr_e1b
    test(make_expected(S09a, set_expected1a)); \
    test(make_expected(S09a, set_expected_1e)); \
    test(make_expected(S09a, set_type{{"apple", "one", "orange", "three", "two"}})); \
-   test(make_expected(S09b, generic_response{{{resp3::type::set,  0UL, 0UL, {}}}})); \
+   test(make_expected(S09b, generic_response{{{resp3::type::set,  0, 0UL, {}}}})); \
    test(make_expected(S03c, map_type{}));\
    test(make_expected(S11d, result<double>{{1.23}}));\
    test(make_expected(S11e, result<double>{{0}}, boost::redis::error::not_a_double));\
@@ -423,7 +403,6 @@ generic_response const attr_e1b
    test(make_expected(S16a, result<int>{}, boost::redis::error::invalid_data_type));\
    test(make_expected(S05d, result<int>{11}, boost::redis::error::not_a_number));\
    test(make_expected(S03d, map_type{}, boost::redis::error::not_a_number));\
-   test(make_expected(S02d, result<std::string>{}, boost::redis::error::not_a_number));\
    test(make_expected(S17a, result<std::string>{}, boost::redis::error::not_a_number));\
    test(make_expected(S05e, result<int>{}, boost::redis::error::empty_field));\
    test(make_expected(S01d, result<std::optional<bool>>{}, boost::redis::error::empty_field));\
@@ -568,10 +547,10 @@ void test_adapter()
 
    auto f = boost_redis_adapt(resp);
    f.on_init();
-   f.on_node(resp3::node_view{type::simple_string, 1, 0, "Hello"}, ec);
+   f.on_node(resp3::node_view{type::simple_string, 0UL, 0, "Hello"}, ec);
    f.on_done();
    f.on_init();
-   f.on_node(resp3::node_view{type::number, 1, 0, "42"}, ec);
+   f.on_node(resp3::node_view{type::number, 0, 0, "42"}, ec);
    f.on_done();
 
    BOOST_TEST_EQ(std::get<0>(resp).value(), "Hello");

@@ -7,6 +7,7 @@
 #include <boost/redis/adapter/any_adapter.hpp>
 #include <boost/redis/detail/multiplexer.hpp>
 #include <boost/redis/resp3/flat_tree.hpp>
+#include <boost/redis/resp3/parse.hpp>
 
 #include <boost/assert/source_location.hpp>
 #include <boost/core/ignore_unused.hpp>

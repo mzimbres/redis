@@ -1,4 +1,4 @@
-/* Copyright (c) 2018-2024 Marcelo Zimbres Silva (mzimbres@gmail.com)
+/* Copyright (c) Marcelo Zimbres Silva (mzimbres@gmail.com)
  *
  * Distributed under the Boost Software License, Version 1.0. (See
  * accompanying file LICENSE.txt)
@@ -8,14 +8,18 @@
 #define BOOST_REDIS_RESP3_PARSER_HPP
 
 #include <boost/redis/resp3/node.hpp>
-
+#include <boost/redis/resp3/experimental/parser.hpp>
 #include <boost/system/error_code.hpp>
 
 #include <array>
+#include <limits>
 #include <optional>
 #include <string_view>
 
 namespace boost::redis::resp3 {
+
+namespace deprecated
+{
 
 class parser {
 public:
@@ -83,33 +87,9 @@ public:
    bool is_parsing() const noexcept;
 };
 
-// Returns false if more data is needed. If true is returned the
-// parser is either done or an error occured, that can be checked on
-// ec.
-template <class Adapter>
-bool parse(parser& p, std::string_view const& msg, Adapter& adapter, system::error_code& ec)
-{
-   // This if could be avoid with a state machine that jumps into the
-   // correct position.
-   if (!p.is_parsing())
-      adapter.on_init();
+} // deprecated
 
-   while (!p.done()) {
-      auto const res = p.consume(msg, ec);
-      if (ec)
-         return true;
-
-      if (!res)
-         return false;
-
-      adapter.on_node(res.value(), ec);
-      if (ec)
-         return true;
-   }
-
-   adapter.on_done();
-   return true;
-}
+using parser = experimental::parser;
 
 }  // namespace boost::redis::resp3
 
