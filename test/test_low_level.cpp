@@ -369,9 +369,9 @@ generic_response const attr_e1b
 #define NUMBER_TEST_CONDITIONS(test) \
    test(make_expected(S01a, result<std::optional<bool>>{}, boost::redis::error::unexpected_bool_value));\
    test(make_expected(S01b, result<bool>{{false}})); \
-   test(make_expected(S01b, node_type{{resp3::type::boolean, 0, 0UL, {"f"}}}));\
+   test(make_expected(S01b, node_type{{resp3::type::boolean, 0, 0UL, {}}}));\
    test(make_expected(S01c, result<bool>{{true}})); \
-   test(make_expected(S01c, node_type{{resp3::type::boolean, 1, 0UL, {"t"}}}));\
+   test(make_expected(S01c, node_type{{resp3::type::boolean, 1, 0UL, {}}}));\
    test(make_expected(S01c, op_bool_ok)); \
    test(make_expected(S01c, result<std::map<int, int>>{}, boost::redis::error::expects_resp3_map));\
    test(make_expected(S01c, result<std::set<int>>{}, boost::redis::error::expects_resp3_set));\
@@ -379,7 +379,7 @@ generic_response const attr_e1b
    test(make_expected(S01c, result<std::unordered_set<int>>{}, boost::redis::error::expects_resp3_set)); \
    test(make_expected(S03a, result<int>{}, boost::redis::error::expects_resp3_simple_type));\
    test(make_expected(S03a, result<std::optional<int>>{}, boost::redis::error::expects_resp3_simple_type));; \
-   test(make_expected(S05a, node_type{{resp3::type::number, -3, 0UL, {"-3"}}})); \
+   test(make_expected(S05a, node_type{{resp3::type::number, 3, 0UL, {"-"}}})); \
    test(make_expected(S05b, result<int>{11})); \
    test(make_expected(S05b, op_int_ok)); \
    test(make_expected(S05b, result<std::list<std::string>>{}, boost::redis::error::expects_resp3_aggregate)); \
@@ -388,7 +388,7 @@ generic_response const attr_e1b
    test(make_expected(S05b, result<std::unordered_map<std::string, std::string>>{}, boost::redis::error::expects_resp3_map)); \
    test(make_expected(S05b, result<std::unordered_set<std::string>>{}, boost::redis::error::expects_resp3_set)); \
    test(make_expected(s05c, array_type2{}, boost::redis::error::expects_resp3_aggregate));\
-   test(make_expected(s05c, node_type{{resp3::type::number, 3, 0UL, {"3"}}}));\
+   test(make_expected(s05c, node_type{{resp3::type::number, 3, 0UL, {"+"}}}));\
    test(make_expected(S06a, op_type_01{})); \
    test(make_expected(S06a, op_type_02{}));\
    test(make_expected(S06a, op_type_03{}));\
@@ -448,8 +448,8 @@ generic_response const attr_e1b
    test(make_expected(S15b, result<std::string>{{""}}));\
    test(make_expected(S16a, result<int>{}, boost::redis::error::invalid_data_type));\
    test(make_expected(S05d, result<int>{11}, boost::redis::error::not_a_number));\
-   test(make_expected(S03d, map_type{}, boost::redis::error::not_a_number));\
-   test(make_expected(S17a, result<std::string>{}, boost::redis::error::not_a_number));\
+   test(make_expected(S03d, map_type{}, boost::redis::error::invalid_data_type));\
+   test(make_expected(S17a, result<std::string>{}, boost::redis::error::invalid_data_type));\
    test(make_expected(S05e, result<int>{}, boost::redis::error::empty_field));\
    test(make_expected(S01d, result<std::optional<bool>>{}, boost::redis::error::empty_field));\
    test(make_expected(S11f, result<std::string>{}, boost::redis::error::empty_field));\

@@ -18,7 +18,8 @@ namespace boost::redis::resp3::detail {
 // Parses REPS3 non-aggregate types.
 class simple_parser {
 public:
-   static constexpr std::size_t unknown_size = -1;
+   static constexpr std::int64_t unknown_size = std::numeric_limits<std::int64_t>::max();
+
 private:
    type type_ = type::invalid;
    std::size_t size_ = 0;
