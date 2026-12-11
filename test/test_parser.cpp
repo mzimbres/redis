@@ -15,6 +15,7 @@
 
 #include <iostream>
 #include <string>
+#include "print_node.hpp"
 
 using namespace boost::redis;
 
@@ -27,6 +28,7 @@ using boost::redis::resp3::experimental::parser;
 using boost::redis::resp3::parse;
 using boost::system::error_code;
 using resp3::node;
+using resp3::type;
 using resp3::node_view;
 using resp3::to_string;
 using resp3::tree;
@@ -193,13 +195,62 @@ std::ostream& operator<<(std::ostream& os, std::vector<T> const& v)
 
 namespace {
 
+struct parse_res {
+   error_code ec;
+   std::size_t consumed;
+   parser::result res;
+   bool done;
+};
+
+bool operator==(parse_res const& a, parse_res const& b)
+{
+   return a.ec == b.ec && a.consumed == b.consumed && a.res == b.res && a.done == b.done;
+}
+
+std::ostream& operator<<(std::ostream& os, parse_res const& res)
+{
+   os << "{"  << res.ec
+      << ", " << res.consumed
+      << ", " << res.res
+      << ", " << res.done
+      << "}";
+
+   return os;
+}
+
+parse_res consume(parser& p, std::string_view const data)
+{
+   error_code ec;
+   auto const res = p.consume(data, ec);
+   return {ec, p.get_consumed(), res, p.done()};
+}
+
+     
+bool
+check_resp3_to_nodes(
+   std::string_view data,
+   std::vector<parse_res> const& results)
+{
+     parser p;
+     for (auto const& elem: results) {
+        parse_res res;
+        res = consume(p, data);
+        auto const comp_res = BOOST_TEST_EQ(res, elem);
+        if (!comp_res)
+           return false;
+     }
+
+     return true;
+}
+
+
 bool is_set(std::size_t pattern, std::size_t i)
 {
    return (pattern & (1 << i)) != 0u;
 }
 
 std::vector<int>
-make_partition2(std::size_t pattern, std::size_t msg_size)
+make_partition(std::size_t pattern, std::size_t msg_size)
 {
    std::vector<int> ret;
 
@@ -217,7 +268,7 @@ make_partition2(std::size_t pattern, std::size_t msg_size)
 }
 
 std::vector<std::string_view>
-make_partition(std::string_view msg, std::vector<int> const& sizes)
+make_all_substrs(std::string_view msg, std::vector<int> const& sizes)
 {
    std::vector<std::string_view> ret;
 
@@ -268,8 +319,8 @@ bool stress_check(std::string_view msg, Value const& value)
      //std::cout << std::endl;
      std::size_t const n_values = (1 << (msg.size() - 1));
      for (std::size_t v = 0; v < n_values; ++v) {
-        auto const partition = make_partition2(v, msg.size());
-        auto const parts = make_partition(msg, partition);
+        auto const partition = make_partition(v, msg.size());
+        auto const parts = make_all_substrs(msg, partition);
         //std::cout << parts << std::endl;
         if (!write_to_resp(parts, value))
            return false;
@@ -1414,30 +1465,17 @@ void test_parse_array()
    using boost::redis::error;
    using boost::system::error_code;
 
-   { std::string_view const data = "*2\r\n$5\r\nhello\r\n:\r\n";
+   { 
+     std::string_view const data = "*2\r\n$5\r\nhello\r\n:\r\n";
 
-     parser p;
-     error_code ec;
-     parser::result res;
+     std::vector<parse_res> const results
+     { {{},                  4, {{type::array,       2, 0,      ""}}, false}
+     , {{},                 15, {{type::blob_string, 0, 1, "hello"}}, false}
+     , {error::empty_field, 15,                         std::nullopt, false}
+     };
 
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 4);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::array);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 2u);
-     BOOST_TEST(!p.done());
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 15);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 1u);
-     BOOST_TEST_EQ(res->aggregate_size, 0u);
-     BOOST_TEST(!p.done());
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error::empty_field);
+     auto const res = check_resp3_to_nodes(data, results);
+     BOOST_TEST(res);
    }
 }
 
