@@ -218,29 +218,25 @@ std::ostream& operator<<(std::ostream& os, parse_res const& res)
    return os;
 }
 
-parse_res consume(parser& p, std::string_view const data)
-{
-   error_code ec;
-   auto const res = p.consume(data, ec);
-   return {ec, p.get_consumed(), res, p.done()};
-}
-
-     
 bool
 check_resp3_to_nodes(
-   std::string_view data,
-   std::vector<parse_res> const& results)
+   std::vector<std::string_view> const& msgs,
+   std::vector<parse_res> const& expected)
 {
-     parser p;
-     for (auto const& elem: results) {
-        parse_res res;
-        res = consume(p, data);
-        auto const comp_res = BOOST_TEST_EQ(res, elem);
-        if (!comp_res)
-           return false;
-     }
-
-     return true;
+   auto iter = expected.begin();
+   parser p;
+   for (auto const& msg: msgs) {
+      error_code ec;
+      auto const opt_node = p.consume(msg, ec);
+      parse_res pres{ec, p.get_consumed(), opt_node, p.done()};
+      BOOST_ASSERT(iter != expected.end());
+      if (!BOOST_TEST_EQ(*iter++, pres)) {
+         std::cout << msg << std::endl;
+         return false;
+      }
+      p.rewind();
+   }
+   return true;
 }
 
 
@@ -329,95 +325,203 @@ bool stress_check(std::string_view msg, Value const& value)
      return true;
 }
 
-std::vector<std::pair<std::string_view, std::vector<parse_res>>> const test_data
-{ { {"=15\r\ntxt:Some string\r\n"},
+std::vector<
+   std::pair<
+      std::vector<std::string_view>,
+      std::vector<parse_res>>> const test_data
+{ 
+// type::verbatim_string
+
+  { {{"=15\r\ntxt:Some string\r\n"}},
        { { {}, 22, {{type::verbatim_string, 0, 0, "txt:Some string"}}, true} }
   }
 
-, { {"(\r\n"},
+// type::big_number
+
+, { {{"(\r\n"}},
        { {error::empty_field, 0, std::nullopt, false} }
   }
 
-, { {"*2\r\n$5\r\nhello\r\n:\r\n"},
+, { {{"*2\r\n$5\r\nhello\r\n:\r\n"}},
        { {                {},  4, {{type::array,       2, 0,      ""}}, false}
        , {                {}, 15, {{type::blob_string, 0, 1, "hello"}}, false}
        , {error::empty_field, 15,                         std::nullopt, false}
        }
   }
 
-, { {",inf\r\n"},
+// type::doublean
+
+, { {{",inf\r\n"}},
        { {{}, 6, {{type::doublean, 0, 0, "inf"}}, true} }
   }
 
-, { {",-inf\r\n"},
+, { {{",-inf\r\n"}},
        { {{}, 7, {{type::doublean, 0, 0, "-inf"}}, true} }
   }
 
-, { {":42\r\n"},
+// type::number
+
+, { {{":42\r\n"}},
        { {{}, 5, {{type::number, 42, 0, "+"}}, true} }
   }
 
-, { {":+42\r\n"},
+, { {{":+42\r\n"}},
        { {{}, 6, {{type::number, 42, 0, "+"}}, true} }
   }
+
+, { {{":\r\n"}},
+       { {error::empty_field, 0, std::nullopt, false} }
+  }
+
+, { {{":42d9\r\n"}},
+       { {error::not_a_number, 0, std::nullopt, false} }
+  }
+
+, { {{":-42\r\n"}},
+       { {{}, 6, {{type::number, 42, 0, "-"}}, true} }
+  }
+
+, { {{":1234"}, {"56789\r\n"}},
+       { {{}, 5,                        std::nullopt, false}
+       , {{}, 7, {{type::number, 123456789, 0, "+"}},  true}}
+  }
+
+// type::streamed_string
+
+, { {{"$?\r\n"}},
+       { {{}, 4, {{type::streamed_string, 0, 0, ""}}, true} }
+  }
+
+// type::streamed_string_part
+
+, { {{";5\r\n12345\r\n"}},
+       { {{}, 11, {{type::streamed_string_part, 0, 0, "12345"}}, true} }
+  }
+
+// type::blob_string
+
+, { {{"$0\r\n\r\n"}},
+       { {{}, 6, {{type::blob_string, 0, 0, ""}}, true} }
+  }
+
+, { {{"$0\r"}, {"\n\r"}, {"\n"}},
+       { {{}, 3,                    std::nullopt, false}
+       , {{}, 2, {{type::blob_string, 1, 0, ""}}, false}
+       , {{}, 1, {{type::blob_string, 0, 0, ""}},  true} }
+  }
+
+, { {{"$11\r\nhello"}, {" world\r\n<ignore>"}},
+       { {{}, 10, {{type::blob_string, 8, 0,  "hello"}},  false}
+       , {{},  8, {{type::blob_string, 0, 0, " world"}},  true} }
+  }
+
+, { { {"$11\r\nhello world\r\n<ignore>"}},
+       { {{}, 18, {{type::blob_string, 0, 0, "hello world"}}, true} }
+  }
+
+, { {{"$11\r\nboos"}, {"t.redi"}, {"s\r\n"}},
+       { {{},  9, {{type::blob_string, 9, 0,   "boos"}},  false}
+       , {{},  6, {{type::blob_string, 3, 0, "t.redi"}},  false}
+       , {{},  3, {{type::blob_string, 0, 0,      "s"}},   true} }
+  }
+
+, { {{"$5\r\nboost\r"}, {"\n<ignore>"}},
+       { {{}, 10, {{type::blob_string, 1, 0, "boost"}},  false}
+       , {{},  1, {{type::blob_string, 0, 0,      ""}},   true} }
+  }
+
+, { {{"$12"}, {"34\r"}, {"\n"}},
+       { {{},  3,                       std::nullopt,  false}
+       , {{},  3,                       std::nullopt,  false}
+       , {{},  1, {{type::blob_string, 1236, 0, ""}},  false} }
+  }
+
+// type::boolean
+
+, { {{"#t\r\n"}},
+       { {{}, 4, {{type::boolean, 1, 0, ""}}, true} }
+  }
+
+, { {{"#f\r\n"}},
+       { {{}, 4, {{type::boolean, 0, 0, ""}}, true} }
+  }
+
+, { {{"#11\r\n"}},
+       { {error::unexpected_bool_value, 0, std::nullopt, false} }
+  }
+
+, { {{"#u\r\n"}},
+       { {error::invalid_data_type, 0, std::nullopt, false} }
+  }
+
+, { {{"#\r\n"}},
+       { {error::empty_field, 0, std::nullopt, false} }
+  }
+
+// type::null
+
+, { {{"_\r\n"}},
+       { {{}, 3, {{type::null, 0, 0, ""}}, true} }
+  }
+
+, { {{"_"}, {"\r\n"}},
+       { {{}, 1, std::nullopt, false}
+       , {{}, 2, {{type::null, 0, 0, ""}}, true} }
+  }
+
+, { {{"_"}, {"\r"}, {"\n"}},
+       { {{}, 1,             std::nullopt, false}
+       , {{}, 1,             std::nullopt, false}
+       , {{}, 1, {{type::null, 0, 0, ""}},  true} }
+  }
+
+// type::simple_string
+
+, { {{"+abcd\n"}},
+       { {{}, 6, {{type::simple_string, simple_parser::unknown_size, 0, "abcd\n"}}, false} }
+  }
+
+, { {{"+ab\rd\nefg\r\n"}},
+       { {{}, 11, {{type::simple_string, 0, 0, "ab\rd\nefg"}}, true} }
+  }
+
+, { {{"+abcdefg\r"}, {"\n"}},
+       { {{}, 9, {{type::simple_string, simple_parser::unknown_size, 0, "abcdefg"}}, false}
+       , {{}, 1, {{type::simple_string,                           0, 0,        ""}},  true} }
+  }
+
+, { {{"+ab\r"}, {"cd\r\n"}},
+       { {{}, 4, {{type::simple_string, simple_parser::unknown_size, 0, "ab"}}, false} // BUG (known), should be ab\r.
+       , {{}, 4, {{type::simple_string,                           0, 0, "cd"}},  true} }
+  }
+
+// type::set
+
+, { {{"~2\r\n+one\r\n:42\r\n"}},
+       { {{},  4, {{          type::set,  2, 0,    ""}}, false}
+       , {{}, 10, {{type::simple_string,  0, 1, "one"}}, false}
+       , {{}, 15, {{       type::number, 42, 1,   "+"}},  true} }
+  }
+
+, { {{"~2\r\n~2\r\n+one\r\n:42\r\n:42\r\n"}},
+       { {{},  4, {{          type::set,  2, 0,    ""}}, false}
+       , {{},  8, {{          type::set,  2, 1,    ""}}, false}
+       , {{}, 14, {{type::simple_string,  0, 2, "one"}}, false}
+       , {{}, 19, {{       type::number, 42, 2,   "+"}}, false}
+       , {{}, 24, {{       type::number, 42, 1,   "+"}},  true}
+       }
+  }
+
+, { {{"~1\r\n~1\r\n~1\r\n~1\r\n~1\r\n~1\r\n+one\r\n"}},
+       { {                              {},  4, {{ type::set,  1, 0,    ""}}, false}
+       , {                              {},  8, {{ type::set,  1, 1,    ""}}, false}
+       , {                              {}, 12, {{ type::set,  1, 2,    ""}}, false}
+       , {                              {}, 16, {{ type::set,  1, 3,    ""}}, false}
+       , {                              {}, 20, {{ type::set,  1, 4,    ""}}, false}
+       , {error::exceeeds_max_nested_depth, 24,                 std::nullopt,  true}
+       }
+  }
 };
-
-void test_parse_number()
-{
-   { std::string_view const data = ":-42\r\n";
-
-     parser p;
-     error_code ec;
-     auto const res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 6);
-     BOOST_TEST_EQ(res->data_type, resp3::type::number);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 42);
-     BOOST_TEST_EQ(res->value, "-");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const d1 = ":1234", d2 = "56789\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     // Part 1
-     res = p.consume(d1, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 5);
-     BOOST_TEST(!res.has_value());
-     BOOST_TEST(!p.done());
-
-     // Part 2
-     p.rewind();
-     res = p.consume(d2, ec);
-     BOOST_TEST_EQ(p.get_consumed(), 7);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::number);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 123456789);
-     BOOST_TEST_EQ(res->value, "+");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const data = ":42d9\r\n";
-
-     parser p;
-     error_code ec;
-     (void) p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error::not_a_number);
-   }
-
-   { std::string_view const data = ":\r\n";
-
-     parser p;
-     error_code ec;
-     (void) p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error::empty_field);
-   }
-}
 
 void test_simple_string_adapter()
 {
@@ -625,234 +729,6 @@ void test_adapter_vector_int()
    BOOST_TEST(stress_check(msg4, value));
 }
 
-void test_parse_simple_string()
-{
-   using boost::redis::resp3::parser;
-   using boost::redis::error;
-   using boost::system::error_code;
-
-   { std::string_view const data = "+abcd\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 6);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::simple_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "abcd\n");
-     BOOST_TEST(!p.done());
-   }
-
-   { std::string_view const data = "+ab\rd\nefg\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 11);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::simple_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "ab\rd\nefg");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const d1 = "+abcdefg\r", d2 = "\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(d1, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 9);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::simple_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, simple_parser::unknown_size);
-     BOOST_TEST_EQ(res->value, "abcdefg");
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d2, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 1);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::simple_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const d1 = "+ab\r", d2 = "cd\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(d1, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 4);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::simple_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "ab"); // BUG (known), should be ab\r.
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d2, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 4);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::simple_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "cd");
-     BOOST_TEST(p.done());
-   }
-}
-
-void test_parse_set()
-{
-   using boost::redis::resp3::parser;
-   using boost::redis::error;
-   using boost::system::error_code;
-
-   { std::string_view const data = "~2\r\n+one\r\n:42\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     // First node
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 4);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::set);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 2u);
-     BOOST_TEST(!p.done());
-
-     // Second node
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 10);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::simple_string);
-     BOOST_TEST_EQ(res->depth, 1u);
-     BOOST_TEST_EQ(res->value, "one");
-     BOOST_TEST(!p.done());
-
-     // Third node
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 15);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::number);
-     BOOST_TEST_EQ(res->depth, 1u);
-     BOOST_TEST_EQ(res->aggregate_size, 42u);
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const data = "~2\r\n~2\r\n+one\r\n:42\r\n:42\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     // First node
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 4);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::set);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 2u);
-     BOOST_TEST(!p.done());
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 8);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::set);
-     BOOST_TEST_EQ(res->depth, 1u);
-     BOOST_TEST_EQ(res->aggregate_size, 2u);
-     BOOST_TEST(!p.done());
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 14);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::simple_string);
-     BOOST_TEST_EQ(res->depth, 2u);
-     BOOST_TEST(!p.done());
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 19);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::number);
-     BOOST_TEST_EQ(res->depth, 2u);
-     BOOST_TEST(!p.done());
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 24);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::number);
-     BOOST_TEST_EQ(res->depth, 1u);
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const data = "~1\r\n~1\r\n~1\r\n~1\r\n~1\r\n~1\r\n+one\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     // First node
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 4);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::set);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 1u);
-     BOOST_TEST(!p.done());
-
-     // Second node
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 8);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::set);
-     BOOST_TEST_EQ(res->depth, 1u);
-     BOOST_TEST_EQ(res->aggregate_size, 1u);
-     BOOST_TEST(!p.done());
-
-     // Third node
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 12);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::set);
-     BOOST_TEST_EQ(res->depth, 2u);
-     BOOST_TEST_EQ(res->aggregate_size, 1u);
-     BOOST_TEST(!p.done());
-
-     // Fourth node
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 16);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::set);
-     BOOST_TEST_EQ(res->depth, 3u);
-     BOOST_TEST_EQ(res->aggregate_size, 1u);
-     BOOST_TEST(!p.done());
-
-     // Fifth node
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 20);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::set);
-     BOOST_TEST_EQ(res->depth, 4u);
-     BOOST_TEST_EQ(res->aggregate_size, 1u);
-     BOOST_TEST(!p.done());
-
-     // Sixth node
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error::exceeeds_max_nested_depth);
-   }
-}
-
 void test_parse_map()
 {
    using boost::redis::resp3::parser;
@@ -1052,343 +928,6 @@ void test_parse_map()
    }
 }
 
-void test_parse_streamed_string()
-{
-   using boost::redis::resp3::parser;
-   using boost::redis::error;
-   using boost::system::error_code;
-
-   {
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume("$?\r\n", ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::streamed_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 0u);
-     BOOST_TEST(p.done());
-
-     p.reset();
-     res = p.consume(";5\r\n12345\r\n", ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::streamed_string_part);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "12345");
-     BOOST_TEST(p.done());
-   }
-
-}
-
-void test_parse_blob_string()
-{
-   using boost::redis::resp3::parser;
-   using boost::redis::error;
-   using boost::system::error_code;
-
-   { std::string_view const data = "$0\r\n\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 6);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const d1 = "$0\r", d2 = "\n\r", d3 = "\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(d1, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 3);
-     BOOST_TEST(!res.has_value());
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d2, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 2);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "");
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d3, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 1);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const data = "$11\r\nhello world\r\n<ignore>";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 18);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 0u);
-     BOOST_TEST_EQ(res->value, "hello world");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const d1 = "$11\r\nhello", d2 = " world\r\n<ignore>";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(d1, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 10);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 8u);
-     BOOST_TEST_EQ(res->value, "hello");
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d2, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 8);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 0u);
-     BOOST_TEST_EQ(res->value, " world");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const d1 = "$11\r\nboos", d2 = "t.redi", d3 = "s\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(d1, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 9);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "boos");
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d2, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 6);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "t.redi");
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d3, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 3);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "s");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const d1 = "$5\r\nboost\r", d2 = "\n<ignore>";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(d1, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 10);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "boost");
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d2, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 1);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->value, "");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const d1 = "$12", d2 = "34\r", d3 = "\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(d1, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 3);
-     BOOST_TEST(!res.has_value());
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d2, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 3);
-     BOOST_TEST(!res.has_value());
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d3, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 1);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::blob_string);
-     BOOST_TEST(!p.done());
-   }
-}
-
-void test_parse_null()
-{
-   using boost::redis::resp3::parser;
-   using boost::redis::error;
-   using boost::system::error_code;
-
-   { std::string_view const data = "_\r\n";
-
-     parser p;
-     error_code ec;
-     auto const res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 3);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::null);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const d1 = "_", d2 = "\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(d1, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 1);
-     BOOST_TEST(!res.has_value());
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d2, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 2);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::null);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const d1 = "_", d2 = "\r", d3 = "\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(d1, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 1);
-     BOOST_TEST(!res.has_value());
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d2, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 1);
-     BOOST_TEST(!res.has_value());
-     BOOST_TEST(!p.done());
-
-     p.rewind();
-     res = p.consume(d3, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 1);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::null);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST(p.done());
-   }
-}
-
-void test_parse_boolean()
-{
-   using boost::redis::resp3::parser;
-   using boost::redis::error;
-   using boost::system::error_code;
-
-   { std::string_view const data = "#t\r\n";
-
-     parser p;
-     error_code ec;
-     auto const res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 4);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::boolean);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 1);
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const data = "#f\r\n";
-
-     parser p;
-     error_code ec;
-     auto const res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 4);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::boolean);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 0);
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const data = "#11\r\n";
-
-     parser p;
-     error_code ec;
-     (void) p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error::unexpected_bool_value);
-   }
-
-   { std::string_view const data = "#u\r\n";
-
-     parser p;
-     error_code ec;
-     (void) p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error::invalid_data_type);
-   }
-
-   { std::string_view const data = "#\r\n";
-
-     parser p;
-     error_code ec;
-     (void) p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error::empty_field);
-   }
-
-   // TODO: Test incremental parsing.
-   // TODO: Test what happens when the bools contains a long string with and
-   // without f/t chars. Does it fail fast enough?
-}
-
 void test_wire_to_nodes()
 {
    for (auto const& elem: test_data) {
@@ -1451,16 +990,7 @@ int main()
 {
    test_wire_to_nodes();
 
-   // Simple data types
-   test_parse_number();
-   test_parse_boolean();
-   test_parse_null();
-   test_parse_simple_string();
-   test_parse_blob_string();
-   test_parse_streamed_string();
-
    // Aggregates
-   test_parse_set();
    test_parse_map();
 
    // Simple adapters
