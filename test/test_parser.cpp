@@ -329,36 +329,41 @@ bool stress_check(std::string_view msg, Value const& value)
      return true;
 }
 
+std::vector<std::pair<std::string_view, std::vector<parse_res>>> const test_data
+{ { {"=15\r\ntxt:Some string\r\n"},
+       { { {}, 22, {{type::verbatim_string, 0, 0, "txt:Some string"}}, true} }
+  }
+
+, { {"(\r\n"},
+       { {error::empty_field, 0, std::nullopt, false} }
+  }
+
+, { {"*2\r\n$5\r\nhello\r\n:\r\n"},
+       { {                {},  4, {{type::array,       2, 0,      ""}}, false}
+       , {                {}, 15, {{type::blob_string, 0, 1, "hello"}}, false}
+       , {error::empty_field, 15,                         std::nullopt, false}
+       }
+  }
+
+, { {",inf\r\n"},
+       { {{}, 6, {{type::doublean, 0, 0, "inf"}}, true} }
+  }
+
+, { {",-inf\r\n"},
+       { {{}, 7, {{type::doublean, 0, 0, "-inf"}}, true} }
+  }
+
+, { {":42\r\n"},
+       { {{}, 5, {{type::number, 42, 0, "+"}}, true} }
+  }
+
+, { {":+42\r\n"},
+       { {{}, 6, {{type::number, 42, 0, "+"}}, true} }
+  }
+};
+
 void test_parse_number()
 {
-   { std::string_view const data = ":42\r\n";
-
-     parser p;
-     error_code ec;
-     auto const res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 5);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::number);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 42u);
-     BOOST_TEST_EQ(res->value, "+");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const data = ":+42\r\n";
-
-     parser p;
-     error_code ec;
-     auto const res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 6);
-     BOOST_TEST_EQ(res->data_type, resp3::type::number);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 42);
-     BOOST_TEST_EQ(res->value, "+");
-     BOOST_TEST(p.done());
-   }
-
    { std::string_view const data = ":-42\r\n";
 
      parser p;
@@ -1384,98 +1389,11 @@ void test_parse_boolean()
    // without f/t chars. Does it fail fast enough?
 }
 
-void test_parse_double()
+void test_wire_to_nodes()
 {
-   using boost::redis::resp3::parser;
-   using boost::redis::error;
-   using boost::system::error_code;
-
-   { std::string_view const data = ",inf\r\n";
-
-     parser p;
-     error_code ec;
-     auto const res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 6);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::doublean);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 0u);
-     BOOST_TEST_EQ(res->value, "inf");
-     BOOST_TEST(p.done());
-   }
-
-   { std::string_view const data = ",-inf\r\n";
-
-     parser p;
-     error_code ec;
-     auto const res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 7);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::doublean);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 0u);
-     BOOST_TEST_EQ(res->value, "-inf");
-     BOOST_TEST(p.done());
-   }
-}
-
-void test_parse_verbatim_string()
-{
-   using boost::redis::resp3::parser;
-   using boost::redis::error;
-   using boost::system::error_code;
-
-   { std::string_view const data = "=15\r\ntxt:Some string\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error_code{});
-     BOOST_TEST_EQ(p.get_consumed(), 22);
-     BOOST_TEST_EQ(res->data_type, boost::redis::resp3::type::verbatim_string);
-     BOOST_TEST_EQ(res->depth, 0u);
-     BOOST_TEST_EQ(res->aggregate_size, 0u);
-     BOOST_TEST_EQ(res->value, "txt:Some string");
-     BOOST_TEST(p.done());
-   }
-}
-
-void test_parse_big_number()
-{
-   using boost::redis::resp3::parser;
-   using boost::redis::error;
-   using boost::system::error_code;
-
-   { std::string_view const data = "(\r\n";
-
-     parser p;
-     error_code ec;
-     parser::result res;
-
-     res = p.consume(data, ec);
-     BOOST_TEST_EQ(ec, error::empty_field);
-   }
-}
-
-void test_parse_array()
-{
-   using boost::redis::resp3::parser;
-   using boost::redis::error;
-   using boost::system::error_code;
-
-   { 
-     std::string_view const data = "*2\r\n$5\r\nhello\r\n:\r\n";
-
-     std::vector<parse_res> const results
-     { {{},                  4, {{type::array,       2, 0,      ""}}, false}
-     , {{},                 15, {{type::blob_string, 0, 1, "hello"}}, false}
-     , {error::empty_field, 15,                         std::nullopt, false}
-     };
-
-     auto const res = check_resp3_to_nodes(data, results);
-     BOOST_TEST(res);
+   for (auto const& elem: test_data) {
+      auto const res = check_resp3_to_nodes(elem.first, elem.second);
+      BOOST_TEST(res);
    }
 }
 
@@ -1531,19 +1449,17 @@ void test_simple_error_adapter()
 
 int main()
 {
+   test_wire_to_nodes();
+
    // Simple data types
    test_parse_number();
    test_parse_boolean();
    test_parse_null();
    test_parse_simple_string();
-   test_parse_big_number();
-   test_parse_double();
    test_parse_blob_string();
    test_parse_streamed_string();
-   test_parse_verbatim_string();
 
    // Aggregates
-   test_parse_array();
    test_parse_set();
    test_parse_map();
 
