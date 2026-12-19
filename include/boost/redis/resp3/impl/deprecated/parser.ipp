@@ -5,7 +5,7 @@
  */
 
 #include <boost/redis/error.hpp>
-#include <boost/redis/resp3/parser.hpp>
+#include <boost/redis/resp3/deprecated/parser.hpp>
 
 #include <boost/assert.hpp>
 
