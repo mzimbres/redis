@@ -9,7 +9,7 @@
 #include <boost/redis/resp3/node.hpp>
 #include <boost/redis/resp3/serialization.hpp>
 #include <boost/redis/resp3/type.hpp>
-#include <boost/redis/resp3/parse.hpp>
+#include <boost/redis/resp3/parser.hpp>
 #include <boost/redis/response.hpp>
 
 #include <boost/core/lightweight_test.hpp>

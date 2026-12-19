@@ -10,7 +10,6 @@
 #include <boost/redis/request.hpp>
 #include <boost/redis/resp3/node.hpp>
 #include <boost/redis/resp3/experimental/parser.hpp>
-#include <boost/redis/resp3/parse.hpp>
 #include <boost/redis/resp3/type.hpp>
 #include <boost/redis/response.hpp>
 #include <boost/system/error_code.hpp>
@@ -31,8 +30,8 @@ using namespace std::literals;
 
 using boost::redis::error;
 using boost::redis::generic_response;
-using boost::redis::resp3::parser;
 using boost::redis::resp3::parse;
+using boost::redis::resp3::parser;
 using boost::system::error_code;
 using resp3::node;
 using resp3::node_view;
