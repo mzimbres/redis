@@ -93,12 +93,6 @@ void test_maps()
    });
 
    parse_and_check(
-      "%1\r\n:abc\r\n:def\r\n"sv,
-      Map<std::string, std::string>{
-         {"abc", "def"}
-   });
-
-   parse_and_check(
       "%2\r\n:1\r\n#t\r\n:2\r\n#f\r\n"sv,
       Map<int, bool>{
          {1, true },

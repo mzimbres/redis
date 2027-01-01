@@ -26,7 +26,7 @@ public:
    static constexpr std::int64_t unknown_size = std::numeric_limits<std::int64_t>::max();
 
 private:
-   static constexpr std::int64_t int64_max_digits = (std::numeric_limits<std::int64_t>::digits10);
+   static constexpr std::uint64_t int64_max_digits = (std::numeric_limits<std::uint64_t>::digits10);
    static constexpr char const* bool_values[] = {"f", "t"};
 
    using static_string_type = static_string<int64_max_digits + 1>;
